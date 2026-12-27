@@ -4,6 +4,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -57,6 +58,11 @@ template <typename T> struct counting_allocator {
 struct Allocated {
   int value;
   explicit Allocated(int v) : value(v) {}
+};
+
+template <typename T> struct first_arg_pointer {
+  T* pointer;
+  static first_arg_pointer pointer_to(T& value) { return {&value}; }
 };
 
 struct AllocatorAware {
@@ -504,6 +510,10 @@ static void test_unique_pointer_hash() {
 }
 
 int main() {
+  using traits = std::pointer_traits<first_arg_pointer<int>>;
+  static_assert(std::is_same_v<traits::element_type, int>);
+  int pointed_to = 0;
+  psyassert(traits::pointer_to(pointed_to).pointer == &pointed_to);
   std::unique_ptr<void, void (*)(void*)> void_unique(nullptr, [](void*) {});
   std::shared_ptr<void> void_shared;
   psyassert(void_unique.get() == nullptr);

@@ -25,6 +25,20 @@ inline void* align(size_t alignment, size_t size, void*& ptr,
 }
 
 namespace __detail {
+template <typename Ptr> struct __pointer_first_arg {};
+template <template <typename, typename...> class Ptr, typename T,
+          typename... Args>
+struct __pointer_first_arg<Ptr<T, Args...>> {
+  using type = T;
+};
+
+template <typename Ptr, typename = void>
+struct __pointer_element : __pointer_first_arg<Ptr> {};
+template <typename Ptr>
+struct __pointer_element<Ptr, void_t<typename Ptr::element_type>> {
+  using type = typename Ptr::element_type;
+};
+
 template <typename Ptr, typename U, typename = void> struct __pointer_rebind {
   using type = U*;
 };
@@ -37,7 +51,7 @@ struct __pointer_rebind<Ptr, U, void_t<typename Ptr::template rebind<U>>> {
 // pointer_traits
 template <typename Ptr> struct pointer_traits {
   using pointer = Ptr;
-  using element_type = typename Ptr::element_type;
+  using element_type = typename __detail::__pointer_element<Ptr>::type;
   using difference_type = ptrdiff_t;
   template <typename U>
   using rebind = typename __detail::__pointer_rebind<Ptr, U>::type;

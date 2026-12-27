@@ -1,6 +1,8 @@
 #include "psyassert.h"
 #include <cstddef>
+#include <memory>
 #include <unordered_set>
+#include <utility>
 
 struct stateful_hash {
   int state;
@@ -11,6 +13,85 @@ struct stateful_equal {
   int state;
   bool operator()(int a, int b) const { return a + state == b + state; }
 };
+
+struct allocation_state {
+  std::size_t allocated = 0;
+  int constructed = 0;
+};
+
+template <typename T> struct tracking_allocator {
+  using value_type = T;
+  allocation_state* state;
+
+  explicit tracking_allocator(allocation_state& value) : state(&value) {}
+  template <typename U>
+  tracking_allocator(const tracking_allocator<U>& other) : state(other.state) {}
+  T* allocate(std::size_t n) {
+    auto* p = std::allocator<T>{}.allocate(n);
+    state->allocated += n;
+    return p;
+  }
+  void deallocate(T* p, std::size_t n) {
+    state->allocated -= n;
+    std::allocator<T>{}.deallocate(p, n);
+  }
+  template <typename U, typename... Args> void construct(U* p, Args&&... args) {
+    std::construct_at(p, std::forward<Args>(args)...);
+    ++state->constructed;
+  }
+  template <typename U>
+  bool operator==(const tracking_allocator<U>& other) const {
+    return state == other.state;
+  }
+};
+
+static void test_allocator_operations() {
+  allocation_state first, second;
+  {
+    using alloc = tracking_allocator<int>;
+    using set =
+        std::unordered_set<int, std::hash<int>, std::equal_to<int>, alloc>;
+    set original{alloc(first)};
+    int key = 42;
+    psyassert(original.insert(key).second);
+    psyassert(original.emplace(7).second);
+    psyassert(first.constructed == 2);
+    auto [existing, inserted] = original.emplace(key);
+    psyassert(!inserted && *existing == key && original.size() == 2);
+
+    set moved(std::move(original), alloc(second));
+    psyassert(moved.get_allocator() == alloc(second));
+    psyassert(moved.size() == 2 && moved.contains(42) && moved.contains(7));
+    psyassert(second.constructed == 2);
+    psyassert(moved.erase(42) == 1);
+  }
+  psyassert(first.allocated == 0 && second.allocated == 0);
+}
+
+static void test_emplace_uses_constructed_key() {
+#if defined(PSYCHICSTD_TEST_PSYCHICSTD)
+  // Some system STLs also look up the argument before constructing the key.
+  struct emplace_key {
+    int value;
+
+    explicit emplace_key(int v) : value(v) {}
+    emplace_key(emplace_key& other) : value(other.value + 1) {}
+    emplace_key(const emplace_key&) = default;
+    emplace_key(emplace_key&&) = default;
+    bool operator==(const emplace_key&) const = default;
+  };
+
+  struct emplace_key_hash {
+    std::size_t operator()(const emplace_key& key) const { return key.value; }
+  };
+  std::unordered_set<emplace_key, emplace_key_hash> set;
+  psyassert(set.emplace(1).second);
+  emplace_key original(1);
+  auto [it, inserted] = set.emplace(original);
+  psyassert(inserted && it->value == 2);
+  psyassert(set.contains(emplace_key(2)));
+#endif
+}
 
 static void test_erase_if() {
   std::unordered_set<int> set{1, 2, 3, 4, 5};
@@ -29,6 +110,8 @@ static void test_erase_if() {
 
 int main() {
   test_erase_if();
+  test_allocator_operations();
+  test_emplace_uses_constructed_key();
 
   std::unordered_set<int> s;
   psyassert(s.max_load_factor() == 1.0f);
