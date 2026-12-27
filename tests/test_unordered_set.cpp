@@ -31,6 +31,7 @@ int main() {
   test_erase_if();
 
   std::unordered_set<int> s;
+  psyassert(s.max_load_factor() == 1.0f);
   s.reserve(100);
   psyassert(s.bucket_count() >= 100);
   s.insert(42);
@@ -39,6 +40,8 @@ int main() {
   psyassert(!s.contains(41));
 
   std::unordered_multiset<int> a{1, 1, 2};
+  const auto& const_a = a;
+  psyassert(const_a.max_load_factor() == 1.0f);
   std::unordered_multiset<int> b{2, 1, 1};
   psyassert(a == b);
   auto one = a.find(1);

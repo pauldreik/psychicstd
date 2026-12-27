@@ -48,6 +48,7 @@ int main() {
   psyassert(empty_const_iterator == map_type::const_iterator{});
 
   std::unordered_map<int, int> m;
+  psyassert(m.max_load_factor() == 1.0f);
   m.reserve(100);
   psyassert(m.bucket_count() >= 100);
   m[1] = 42;
@@ -71,6 +72,7 @@ int main() {
   psyassert(matches == 2);
 
   const auto& const_mm = mm;
+  psyassert(const_mm.max_load_factor() == 1.0f);
   auto const_range = const_mm.equal_range(1);
   matches = 0;
   for (auto it = const_range.first; it != const_range.second; ++it)
