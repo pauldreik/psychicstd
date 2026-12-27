@@ -93,6 +93,37 @@ static void test_emplace_uses_constructed_key() {
 #endif
 }
 
+static void test_erase_iterator() {
+  struct key {
+    int value;
+  };
+  struct hash {
+    const bool* enabled;
+    std::size_t operator()(const key& k) const {
+#if defined(__cpp_exceptions)
+      if (!*enabled)
+        throw 1;
+#endif
+      return k.value;
+    }
+  };
+  struct equal {
+    bool operator()(const key& a, const key& b) const {
+      return a.value == b.value;
+    }
+  };
+
+  bool hash_enabled = true;
+  std::unordered_set<key, hash, equal> set(16, hash{&hash_enabled});
+  auto first = set.emplace(key{3}).first;
+  auto second = set.emplace(key{7}).first;
+  auto next = first;
+  ++next;
+  hash_enabled = false;
+  psyassert(set.erase(first) == next && set.size() == 1);
+  psyassert(set.erase(second) == set.end() && set.empty());
+}
+
 static void test_erase_if() {
   std::unordered_set<int> set{1, 2, 3, 4, 5};
   psyassert(std::erase_if(set, [](int value) { return value % 2 == 0; }) == 2);
@@ -109,6 +140,7 @@ static void test_erase_if() {
 }
 
 int main() {
+  test_erase_iterator();
   test_erase_if();
   test_allocator_operations();
   test_emplace_uses_constructed_key();

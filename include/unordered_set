@@ -431,9 +431,9 @@ public:
   }
 
   iterator erase(const_iterator pos) {
-    size_t b = bucket(*pos);
+    size_t b = pos.bucket_;
     Node** pp = &buckets_[b];
-    while (*pp && (*pp)->key != *pos)
+    while (*pp && *pp != pos.node_)
       pp = &(*pp)->next;
     if (!*pp)
       return end();
