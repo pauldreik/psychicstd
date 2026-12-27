@@ -61,6 +61,8 @@ public:
   template <typename E>
     requires is_error_condition_enum_v<E>
   error_condition(E e) noexcept : error_condition(make_error_condition(e)) {}
+  void assign(int value, const error_category& category) noexcept;
+  void clear() noexcept;
   int value() const noexcept { return val_; }
   const error_category& category() const noexcept { return *cat_; }
   string message() const;
@@ -86,8 +88,11 @@ public:
   template <typename E>
     requires is_error_code_enum_v<E>
   error_code(E e) noexcept : error_code(make_error_code(e)) {}
+  void assign(int value, const error_category& category) noexcept;
+  void clear() noexcept;
   int value() const noexcept { return val_; }
   const error_category& category() const noexcept { return *cat_; }
+  error_condition default_error_condition() const noexcept;
   string message() const;
   explicit operator bool() const noexcept { return val_ != 0; }
 

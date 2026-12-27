@@ -13,6 +13,15 @@ std::error_code make_error_code(error value) {
 
 template <> struct std::is_error_code_enum<custom::error> : std::true_type {};
 
+struct forwarding_category : std::error_category {
+  const char* name() const noexcept override { return "forwarding"; }
+  std::string message(int) const override { return "forwarded error"; }
+  std::error_condition
+  default_error_condition(int value) const noexcept override {
+    return {value, std::generic_category()};
+  }
+};
+
 struct category_lifetime_check {
   const std::error_category* generic = nullptr;
   const std::error_category* system = nullptr;
@@ -81,4 +90,20 @@ int main() {
   psyassert(condition.value() == EDOM);
   psyassert(condition.category() == std::generic_category());
   psyassert(ec == condition);
+  psyassert(ec.default_error_condition() == condition);
+
+  const forwarding_category category;
+  const std::error_code forwarded(EDOM, category);
+  static_assert(noexcept(forwarded.default_error_condition()));
+  psyassert(forwarded.default_error_condition() == condition);
+
+  ec.assign(EINVAL, category);
+  psyassert(ec == std::error_code(EINVAL, category));
+  ec.clear();
+  psyassert(ec == std::error_code());
+
+  condition.assign(ERANGE, category);
+  psyassert(condition == std::error_condition(ERANGE, category));
+  condition.clear();
+  psyassert(condition == std::error_condition());
 }
