@@ -9,6 +9,7 @@
 
 namespace std {
 
+// Both containers use a fixed maximum load factor of 1.
 template <typename Key, typename Hash = hash<Key>,
           typename KeyEqual = equal_to<Key>,
           typename Allocator = allocator<Key>>
@@ -245,6 +246,7 @@ public:
   float load_factor() const noexcept {
     return static_cast<float>(size_) / static_cast<float>(nbuckets_);
   }
+  [[gnu::always_inline]] float max_load_factor() const noexcept { return 1.0f; }
   void rehash(size_type count) {
     if (count > nbuckets_)
       _rehash(count);
@@ -540,6 +542,7 @@ public:
 
   [[gnu::always_inline]] bool empty() const noexcept { return size_ == 0; }
   [[gnu::always_inline]] size_type size() const noexcept { return size_; }
+  [[gnu::always_inline]] float max_load_factor() const noexcept { return 1.0f; }
 
   iterator insert(const Key& k) {
     _maybe_rehash();

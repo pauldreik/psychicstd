@@ -2485,6 +2485,8 @@ def _tensorflow() -> Project:
                 "--repository_cache=" + str(repository_cache),
                 "--action_env=CC=" + compiler,
                 "--repo_env=CC=" + compiler,
+                # TensorFlow 2.21 has no lockfile for the runner's Python 3.14.
+                "--repo_env=HERMETIC_PYTHON_VERSION=3.13",
                 "--noshow_progress",
                 *(["--config=dbg"] if tc.build_type == "debug" else []),
                 *("--cxxopt=" + flag for flag in cxxflags),
