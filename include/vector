@@ -124,14 +124,67 @@ private:
         _destroy(data_ + i);
   }
 
-  constexpr void _grow_to(size_type needed) {
-    if (needed <= cap_)
-      return;
+  constexpr size_type _growth_capacity(size_type needed) const {
     size_type next = cap_ ? cap_ * 2 : 4;
-    reserve(next < needed ? needed : next);
+    return next < needed ? needed : next;
+  }
+  constexpr void _grow_to(size_type needed) {
+    if (needed > cap_)
+      reserve(_growth_capacity(needed));
   }
 
   constexpr void _grow() { _grow_to(size_ + 1); }
+
+  constexpr void _relocate_to(T* p, size_type capacity, size_type appended) {
+    if constexpr (is_same_v<Alloc, allocator<T>> &&
+                  is_nothrow_constructible_v<T, decltype(_xfer(*data_))>) {
+      for (size_type i = 0; i < size_; ++i)
+        _construct(p + i, _xfer(data_[i]));
+    } else {
+      // A custom allocator's construct can throw independently of T.
+      size_type i = 0;
+      _PSYCHICSTD_TRY {
+        for (; i < size_; ++i)
+          _construct(p + i, _xfer(data_[i]));
+      }
+      _PSYCHICSTD_CATCH(...) {
+        while (i != 0)
+          _destroy(p + --i);
+        while (appended != 0)
+          _destroy(p + size_ + --appended);
+        _free_mem(p, capacity);
+        _PSYCHICSTD_RETHROW;
+      }
+    }
+    for (size_type i = 0; i < size_; ++i)
+      _destroy(data_ + i);
+    _free_mem(data_, cap_);
+    data_ = p;
+    cap_ = capacity;
+  }
+
+  constexpr void _resize_default_throwing(size_type n) {
+    const bool grow = n > cap_;
+    const size_type capacity = grow ? _growth_capacity(n) : cap_;
+    if (grow && capacity > max_size())
+      _PSYCHICSTD_THROW_HELPER(__throw_length_error, "vector::resize");
+    T* p = grow ? _alloc_mem(capacity) : data_;
+    size_type appended = size_;
+    _PSYCHICSTD_TRY {
+      // Construct the tail before moving any existing elements.
+      for (; appended < n; ++appended)
+        _construct(p + appended);
+    }
+    _PSYCHICSTD_CATCH(...) {
+      while (appended != size_)
+        _destroy(p + --appended);
+      if (grow)
+        _free_mem(p, capacity);
+      _PSYCHICSTD_RETHROW;
+    }
+    if (grow)
+      _relocate_to(p, capacity, n - size_);
+  }
 
   // Shift elements [idx, size_) right by n positions.
   // Slots [size_, cap_) are raw; slots [0, size_) are live objects.
@@ -617,30 +670,7 @@ public:
       return;
     if (n > max_size())
       _PSYCHICSTD_THROW_HELPER(__throw_length_error, "vector::reserve");
-    T* np = _alloc_mem(n);
-    if constexpr (is_same_v<Alloc, allocator<T>> &&
-                  is_nothrow_constructible_v<T, decltype(_xfer(*data_))>) {
-      for (size_type i = 0; i < size_; ++i)
-        _construct(np + i, _xfer(data_[i]));
-    } else {
-      // A custom allocator's construct can throw independently of T.
-      size_type i = 0;
-      _PSYCHICSTD_TRY {
-        for (; i < size_; ++i)
-          _construct(np + i, _xfer(data_[i]));
-      }
-      _PSYCHICSTD_CATCH(...) {
-        while (i != 0)
-          _destroy(np + --i);
-        _free_mem(np, n);
-        _PSYCHICSTD_RETHROW;
-      }
-    }
-    for (size_type j = 0; j < size_; ++j)
-      _destroy(data_ + j);
-    _free_mem(data_, cap_);
-    data_ = np;
-    cap_ = n;
+    _relocate_to(_alloc_mem(n), n, 0);
   }
 
   constexpr void shrink_to_fit() {}
@@ -795,8 +825,13 @@ public:
 
   constexpr void resize(size_type n) {
     if (n > size_) {
-      _grow_to(n);
-      _default_fill(data_ + size_, n - size_);
+      if constexpr (is_same_v<Alloc, allocator<T>> &&
+                    is_nothrow_default_constructible_v<T>) {
+        _grow_to(n);
+        _default_fill(data_ + size_, n - size_);
+      } else {
+        _resize_default_throwing(n);
+      }
       size_ = n;
     } else {
       for (size_type i = n; i < size_; ++i)
