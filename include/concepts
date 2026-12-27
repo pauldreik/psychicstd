@@ -221,13 +221,17 @@ concept random_access_iterator =
       { i[n] };
     };
 
+// Check the pointee before instantiating iterator_traits for raw pointers.
 template <typename I>
 concept contiguous_iterator =
+    (!is_pointer_v<I> ||
+     requires(I i) {
+       requires is_object_v<remove_reference_t<decltype(*i)>>;
+     }) &&
     random_access_iterator<I> &&
-    derived_from<__iter_detail::__concept_t<I>, contiguous_iterator_tag> &&
-    requires(I i) {
-      { i.operator->() };
-    };
+    (is_pointer_v<I> ||
+     (derived_from<__iter_detail::__concept_t<I>, contiguous_iterator_tag> &&
+      requires(I i) { i.operator->(); }));
 
 // Range concept stubs
 template <typename R>
