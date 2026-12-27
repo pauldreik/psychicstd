@@ -69,6 +69,9 @@ underflow_error::~underflow_error() noexcept = default;
 void __throw_out_of_range(const char* message) {
   _PSYCHICSTD_THROW(out_of_range(message));
 }
+void __throw_length_error(const char* message) {
+  _PSYCHICSTD_THROW(length_error(message));
+}
 void __throw_invalid_argument(const char* message) {
   _PSYCHICSTD_THROW(invalid_argument(message));
 }

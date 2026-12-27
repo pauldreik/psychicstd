@@ -91,6 +91,8 @@ public:
 [[noreturn, gnu::cold, gnu::noinline]] void
 __throw_out_of_range(const char* message);
 [[noreturn, gnu::cold, gnu::noinline]] void
+__throw_length_error(const char* message);
+[[noreturn, gnu::cold, gnu::noinline]] void
 __throw_invalid_argument(const char* message);
 [[noreturn, gnu::cold, gnu::noinline]] void
 __throw_runtime_error(const char* message);

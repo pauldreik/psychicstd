@@ -615,11 +615,29 @@ public:
   constexpr void reserve(size_type n) {
     if (n <= cap_)
       return;
+    if (n > max_size())
+      _PSYCHICSTD_THROW_HELPER(__throw_length_error, "vector::reserve");
     T* np = _alloc_mem(n);
-    for (size_type i = 0; i < size_; ++i) {
-      _construct(np + i, _xfer(data_[i]));
-      _destroy(data_ + i);
+    if constexpr (is_same_v<Alloc, allocator<T>> &&
+                  is_nothrow_constructible_v<T, decltype(_xfer(*data_))>) {
+      for (size_type i = 0; i < size_; ++i)
+        _construct(np + i, _xfer(data_[i]));
+    } else {
+      // A custom allocator's construct can throw independently of T.
+      size_type i = 0;
+      _PSYCHICSTD_TRY {
+        for (; i < size_; ++i)
+          _construct(np + i, _xfer(data_[i]));
+      }
+      _PSYCHICSTD_CATCH(...) {
+        while (i != 0)
+          _destroy(np + --i);
+        _free_mem(np, n);
+        _PSYCHICSTD_RETHROW;
+      }
     }
+    for (size_type j = 0; j < size_; ++j)
+      _destroy(data_ + j);
     _free_mem(data_, cap_);
     data_ = np;
     cap_ = n;
