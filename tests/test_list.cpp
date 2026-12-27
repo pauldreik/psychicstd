@@ -13,6 +13,16 @@ struct sortable_item {
   bool operator<(const sortable_item& other) const { return key < other.key; }
 };
 
+struct throwing_list_value {
+  int value;
+
+  explicit throwing_list_value(int value) : value(value) {}
+  throwing_list_value(const throwing_list_value& other) : value(other.value) {
+    if (value == 3)
+      throw 3;
+  }
+};
+
 template <typename T> struct stateful_allocator {
   using value_type = T;
 
@@ -32,7 +42,46 @@ template <typename T> struct stateful_allocator {
   }
 };
 
+static void test_remove_if_alias() {
+  std::list<int> duplicates = {1, 2, 1, 3};
+  const int& key = duplicates.front();
+  psyassert(duplicates.remove_if([&key](int value) { return value == key; }) ==
+            2);
+  psyassert((duplicates == std::list<int>{2, 3}));
+}
+
+static void test_range_insert_result() {
+  std::list<int> range_inserted = {1, 4};
+  int range[] = {2, 3};
+  auto position = ++range_inserted.begin();
+  auto first_inserted = range_inserted.insert(position, range, range + 2);
+  psyassert(first_inserted == ++range_inserted.begin());
+  psyassert(range_inserted.insert(position, range, range) == position);
+  psyassert((range_inserted == std::list<int>{1, 2, 3, 4}));
+  psyassert(range_inserted.insert(range_inserted.end(), range, range) ==
+            range_inserted.end());
+}
+
+static void test_range_insert_exception() {
+  std::list<throwing_list_value> original;
+  original.emplace_back(1);
+  const throwing_list_value throwing_range[] = {throwing_list_value(2),
+                                                throwing_list_value(3)};
+  bool copy_failed = false;
+  try {
+    original.insert(original.end(), throwing_range, throwing_range + 2);
+  } catch (int) {
+    copy_failed = true;
+  }
+  psyassert(copy_failed);
+  psyassert(original.size() == 1 && original.front().value == 1);
+}
+
 int main() {
+  test_remove_if_alias();
+  test_range_insert_result();
+  test_range_insert_exception();
+
   std::list<int> l = {1, 2, 3};
   psyassert(l.front() == 1);
   std::list<int>::const_iterator const_begin = l.begin();

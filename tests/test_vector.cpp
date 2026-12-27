@@ -40,6 +40,7 @@ struct throwing_copy {
   static inline int live = 0;
   int n;
 
+  throwing_copy() : throwing_copy(0) {}
   explicit throwing_copy(int value) : n(value) { ++live; }
   throwing_copy(const throwing_copy& other) : n(other.n) {
     if (copies_left == 0)
@@ -49,6 +50,71 @@ struct throwing_copy {
   }
   ~throwing_copy() { --live; }
 };
+
+struct throwing_default {
+  static inline int defaults_left = 0;
+  static inline int live = 0;
+  int n;
+
+  throwing_default() : n(0) {
+    if (defaults_left == 0)
+      throw 1;
+    --defaults_left;
+    ++live;
+  }
+  explicit throwing_default(int value) : n(value) { ++live; }
+  throwing_default(throwing_default&& other) noexcept : n(other.n) {
+    other.n = -1;
+    ++live;
+  }
+  ~throwing_default() { --live; }
+};
+
+static void test_resize_default_failure(bool grow) {
+  std::vector<throwing_default> values;
+  values.reserve(4);
+  values.emplace_back(3);
+  auto* data = values.data();
+  const auto capacity = values.capacity();
+  const auto size = grow ? capacity + 2 : values.size() + 2;
+  throwing_default::defaults_left = 1;
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 240000 &&                    \
+    !defined(PSYCHICSTD_TEST_PSYCHICSTD)
+  // Older libc++ keeps partially appended elements in place (LLVM #59293).
+  if (!grow)
+    throwing_default::defaults_left = 0;
+#endif
+  bool construction_failed = false;
+  try {
+    values.resize(size);
+  } catch (int) {
+    construction_failed = true;
+  }
+  psyassert(construction_failed);
+  psyassert(values.data() == data && values.capacity() == capacity);
+  psyassert(values.size() == 1 && values.front().n == 3);
+  psyassert(throwing_default::live == 1);
+}
+
+static void test_resize_copy_failure() {
+  std::vector<throwing_copy> values;
+  values.reserve(2);
+  values.emplace_back(3);
+  values.emplace_back(4);
+  auto* data = values.data();
+  const auto capacity = values.capacity();
+  throwing_copy::copies_left = 1;
+  bool copy_failed = false;
+  try {
+    values.resize(capacity + 2);
+  } catch (int) {
+    copy_failed = true;
+  }
+  psyassert(copy_failed);
+  psyassert(values.data() == data && values.capacity() == capacity);
+  psyassert(values.size() == 2 && values[0].n == 3 && values[1].n == 4);
+  psyassert(throwing_copy::live == 2);
+}
 
 static void test_reserve_exceptions() {
   std::vector<int> ints{1, 2};
@@ -82,6 +148,12 @@ static void test_reserve_exceptions() {
 
 int main() {
   test_reserve_exceptions();
+  psyassert(throwing_copy::live == 0);
+  test_resize_default_failure(false);
+  psyassert(throwing_default::live == 0);
+  test_resize_default_failure(true);
+  psyassert(throwing_default::live == 0);
+  test_resize_copy_failure();
   psyassert(throwing_copy::live == 0);
 
   int raw[] = {1, 2, 3};
