@@ -49,18 +49,27 @@ public:
 const error_category& system_category() noexcept;
 const error_category& generic_category() noexcept;
 
+// Give ordinary lookup a nonviable candidate so the factories come from ADL.
+namespace __psychicstd_error_adl {
+void make_error_code() = delete;
+void make_error_condition() = delete;
+}
+
 class error_condition {
-  int val_ = 0;
-  const error_category* cat_ = &generic_category();
+  int val_;
+  const error_category* cat_;
 
 public:
-  error_condition() = default;
+  error_condition() noexcept : val_(0), cat_(&generic_category()) {}
   error_condition(int v, const error_category& c) : val_(v), cat_(&c) {}
   error_condition(errc e)
       : val_(static_cast<int>(e)), cat_(&generic_category()) {}
   template <typename E>
     requires is_error_condition_enum_v<E>
-  error_condition(E e) noexcept : error_condition(make_error_condition(e)) {}
+  error_condition(E e) noexcept {
+    using __psychicstd_error_adl::make_error_condition;
+    *this = make_error_condition(e);
+  }
   void assign(int value, const error_category& category) noexcept;
   void clear() noexcept;
   int value() const noexcept { return val_; }
@@ -79,15 +88,18 @@ public:
 };
 
 class error_code {
-  int val_ = 0;
-  const error_category* cat_ = &system_category();
+  int val_;
+  const error_category* cat_;
 
 public:
-  error_code() = default;
+  error_code() noexcept : val_(0), cat_(&system_category()) {}
   error_code(int v, const error_category& c) : val_(v), cat_(&c) {}
   template <typename E>
     requires is_error_code_enum_v<E>
-  error_code(E e) noexcept : error_code(make_error_code(e)) {}
+  error_code(E e) noexcept {
+    using __psychicstd_error_adl::make_error_code;
+    *this = make_error_code(e);
+  }
   void assign(int value, const error_category& category) noexcept;
   void clear() noexcept;
   int value() const noexcept { return val_; }
