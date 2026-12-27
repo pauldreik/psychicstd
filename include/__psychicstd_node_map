@@ -172,7 +172,10 @@ public:
     insert(values);
   }
   __map_node(const __map_node& other)
-      : comp_(other.comp_), alloc_(other.alloc_) {
+      : __map_node(
+            other.comp_,
+            allocator_traits<Alloc>::select_on_container_copy_construction(
+                other.alloc_)) {
     insert(other.begin(), other.end());
   }
   __map_node(__map_node&& other) noexcept(

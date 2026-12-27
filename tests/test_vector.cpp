@@ -1,6 +1,7 @@
 #include "psyassert.h"
 #include <atomic>
 #include <list>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -34,7 +35,55 @@ struct resize_value {
   }
 };
 
+struct throwing_copy {
+  static inline int copies_left = 0;
+  static inline int live = 0;
+  int n;
+
+  explicit throwing_copy(int value) : n(value) { ++live; }
+  throwing_copy(const throwing_copy& other) : n(other.n) {
+    if (copies_left == 0)
+      throw 1;
+    --copies_left;
+    ++live;
+  }
+  ~throwing_copy() { --live; }
+};
+
+static void test_reserve_exceptions() {
+  std::vector<int> ints{1, 2};
+  bool length_error = false;
+  try {
+    ints.reserve(ints.max_size() + 1);
+  } catch (const std::length_error&) {
+    length_error = true;
+  }
+  psyassert(length_error);
+  psyassert((ints == std::vector<int>{1, 2}));
+
+  std::vector<throwing_copy> values;
+  values.reserve(2);
+  values.emplace_back(3);
+  values.emplace_back(4);
+  auto* data = values.data();
+  auto capacity = values.capacity();
+  throwing_copy::copies_left = 1;
+  bool copy_failed = false;
+  try {
+    values.reserve(capacity + 1);
+  } catch (int) {
+    copy_failed = true;
+  }
+  psyassert(copy_failed);
+  psyassert(values.data() == data && values.capacity() == capacity);
+  psyassert(values.size() == 2 && values[0].n == 3 && values[1].n == 4);
+  psyassert(throwing_copy::live == 2);
+}
+
 int main() {
+  test_reserve_exceptions();
+  psyassert(throwing_copy::live == 0);
+
   int raw[] = {1, 2, 3};
   std::vector deduced_from_pointers(raw, raw + 3);
   static_assert(

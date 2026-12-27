@@ -6,6 +6,18 @@
 
 #if defined(PSYCHICSTD_TEST_PSYCHICSTD)
 #include "../src/stdio_streambuf.h"
+
+class failing_sync_buffer : public std::streambuf {
+public:
+  bool throws = false;
+
+private:
+  int sync() override {
+    if (throws)
+      throw 1;
+    return -1;
+  }
+};
 #endif
 
 class available_buffer : public std::streambuf {
@@ -127,6 +139,23 @@ int main() {
   } catch (...) {
   }
   psyassert(sentry_synced.sync_calls == 1);
+
+#if defined(PSYCHICSTD_TEST_PSYCHICSTD)
+  // Older system libraries terminate on the throwing sync case (LWG 4188).
+  for (bool throws : {false, true}) {
+    failing_sync_buffer buffer;
+    buffer.throws = throws;
+    std::ostream stream(&buffer);
+    stream.exceptions(std::ios_base::badbit);
+    {
+      std::ostream::sentry sentry(stream);
+      psyassert(sentry);
+      std::unitbuf(stream);
+    }
+    psyassert(stream.bad());
+    psyassert(stream.exceptions() == std::ios_base::badbit);
+  }
+#endif
 
   std::wostringstream wide;
   wide << 42 << L'-' << L"wide";

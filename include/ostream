@@ -1,4 +1,5 @@
 #pragma once
+#include <__psychicstd_config>
 #include <__psychicstd_type_traits_classification>
 #include <__psychicstd_type_traits_reference>
 #include <__psychicstd_type_traits_reference_category>
@@ -47,12 +48,18 @@ public:
       }
     }
     ~sentry() {
-      if ((os_.flags() & ios_base::unitbuf) &&
-          __ostream_sentry_should_flush()) {
-        auto* sb = os_.rdbuf();
-        if (sb && sb->pubsync() == -1)
-          os_.setstate(ios_base::badbit);
+      if (!(os_.flags() & ios_base::unitbuf) || !os_.good() ||
+          !__ostream_sentry_should_flush())
+        return;
+      auto* sb = os_.rdbuf();
+      if (!sb)
+        return;
+      _PSYCHICSTD_TRY {
+        if (sb->pubsync() != -1)
+          return;
       }
+      _PSYCHICSTD_CATCH(...) {}
+      os_.state_ |= ios_base::badbit;
     }
     explicit operator bool() const noexcept { return ok_; }
 

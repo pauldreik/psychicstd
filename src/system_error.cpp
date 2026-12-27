@@ -74,7 +74,27 @@ const error_category& generic_category() noexcept {
   return *category;
 }
 
+void error_condition::assign(int value,
+                             const error_category& category) noexcept {
+  val_ = value;
+  cat_ = &category;
+}
+
+void error_condition::clear() noexcept { assign(0, generic_category()); }
+
 string error_condition::message() const { return cat_->message(val_); }
+
+void error_code::assign(int value, const error_category& category) noexcept {
+  val_ = value;
+  cat_ = &category;
+}
+
+void error_code::clear() noexcept { assign(0, system_category()); }
+
+error_condition error_code::default_error_condition() const noexcept {
+  return cat_->default_error_condition(val_);
+}
+
 string error_code::message() const { return cat_->message(val_); }
 
 system_error::system_error(error_code code, const string& message)
