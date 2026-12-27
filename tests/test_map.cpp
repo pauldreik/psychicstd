@@ -1,7 +1,25 @@
 #include "psyassert.h"
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <tuple>
+
+template <typename T> struct copy_selecting_allocator {
+  using value_type = T;
+  int id;
+
+  explicit copy_selecting_allocator(int value = 0) : id(value) {}
+  template <typename U>
+  copy_selecting_allocator(const copy_selecting_allocator<U>& other)
+      : id(other.id) {}
+  T* allocate(std::size_t n) { return std::allocator<T>{}.allocate(n); }
+  void deallocate(T* p, std::size_t n) { std::allocator<T>{}.deallocate(p, n); }
+  copy_selecting_allocator select_on_container_copy_construction() const {
+    return copy_selecting_allocator(id + 1);
+  }
+  friend bool operator==(const copy_selecting_allocator&,
+                         const copy_selecting_allocator&) = default;
+};
 
 struct nonassignable {
   const int value;
@@ -57,6 +75,13 @@ int main() {
   psyassert(for_crbegin.crend() == for_crbegin.rend());
 
   test_erase_if();
+
+  using alloc = copy_selecting_allocator<std::pair<const int, int>>;
+  const std::map<int, int, std::less<int>, alloc> original({{1, 42}}, alloc(7));
+  const auto copy = original;
+  psyassert(copy == original);
+  psyassert(copy.get_allocator().id == 8);
+  psyassert(original.get_allocator().id == 7);
 
   std::map<int, int> m;
   m[1] = 42;
