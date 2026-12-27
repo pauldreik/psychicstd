@@ -10,31 +10,73 @@
 
 namespace std {
 
+namespace __detail {
+// Node storage only depends on the key and allocator.
+template <typename Key, typename Allocator> struct __unordered_set_nodes {
+  struct node {
+    union {
+      Key key;
+    };
+    node* next = nullptr;
+    node() noexcept {}
+    ~node() {}
+  };
+
+  using traits = allocator_traits<Allocator>;
+  using node_traits = typename traits::template rebind_traits<node>;
+
+  template <typename... Args>
+  static node* make(Allocator& alloc, Args&&... args) {
+    typename node_traits::allocator_type a(alloc);
+    auto storage = node_traits::allocate(a, 1);
+    auto* n = std::to_address(storage);
+    ::new (static_cast<void*>(n)) node();
+    _PSYCHICSTD_TRY {
+      traits::construct(alloc, __builtin_addressof(n->key),
+                        static_cast<Args&&>(args)...);
+    }
+    _PSYCHICSTD_CATCH(...) {
+      n->~node();
+      node_traits::deallocate(a, storage, 1);
+      _PSYCHICSTD_RETHROW;
+    }
+    return n;
+  }
+
+  static void destroy(Allocator& alloc, node* n) noexcept {
+    typename node_traits::allocator_type a(alloc);
+    auto storage =
+        pointer_traits<typename node_traits::pointer>::pointer_to(*n);
+    traits::destroy(alloc, __builtin_addressof(n->key));
+    n->~node();
+    node_traits::deallocate(a, storage, 1);
+  }
+};
+
+template <typename Key> struct __unordered_set_nodes<Key, allocator<Key>> {
+  struct node {
+    Key key;
+    node* next = nullptr;
+    template <typename... Args>
+    explicit node(Args&&... args) : key(static_cast<Args&&>(args)...) {}
+  };
+
+  template <typename... Args>
+  static node* make(allocator<Key>&, Args&&... args) {
+    return new node(static_cast<Args&&>(args)...);
+  }
+
+  static void destroy(allocator<Key>&, node* n) noexcept { delete n; }
+};
+}
+
 // Both containers use a fixed maximum load factor of 1.
 template <typename Key, typename Hash = hash<Key>,
           typename KeyEqual = equal_to<Key>,
           typename Allocator = allocator<Key>>
 class unordered_set {
-  static constexpr bool _uses_default_allocator =
-      is_same_v<Allocator, allocator<Key>>;
-  struct _direct_init {};
-
-  struct Node {
-    union {
-      Key key;
-    };
-    Node* next = nullptr;
-    Node() noexcept {}
-    template <typename... Args>
-    explicit Node(_direct_init, Args&&... args)
-        : key(static_cast<Args&&>(args)...) {}
-    ~Node() {
-      if constexpr (_uses_default_allocator)
-        key.~Key();
-    }
-  };
-
-  using alloc_traits = allocator_traits<Allocator>;
+  using nodes = __detail::__unordered_set_nodes<Key, Allocator>;
+  using Node = typename nodes::node;
 
   static Node** _alloc(size_t n) {
     Node** b = new Node*[n];
@@ -59,48 +101,12 @@ class unordered_set {
     return nullptr;
   }
 
-  template <typename... Args> Node* _new_node(Args&&... args) {
-    if constexpr (_uses_default_allocator) {
-      return new Node(_direct_init{}, static_cast<Args&&>(args)...);
-    } else {
-      using node_traits = typename alloc_traits::template rebind_traits<Node>;
-      typename node_traits::allocator_type a(allocator_);
-      auto storage = node_traits::allocate(a, 1);
-      auto* n = std::to_address(storage);
-      ::new (static_cast<void*>(n)) Node();
-      _PSYCHICSTD_TRY {
-        alloc_traits::construct(allocator_, __builtin_addressof(n->key),
-                                static_cast<Args&&>(args)...);
-      }
-      _PSYCHICSTD_CATCH(...) {
-        n->~Node();
-        node_traits::deallocate(a, storage, 1);
-        _PSYCHICSTD_RETHROW;
-      }
-      return n;
-    }
-  }
-
-  void _delete_node(Node* n) noexcept {
-    if constexpr (_uses_default_allocator) {
-      delete n;
-    } else {
-      using node_traits = typename alloc_traits::template rebind_traits<Node>;
-      typename node_traits::allocator_type a(allocator_);
-      auto storage =
-          pointer_traits<typename node_traits::pointer>::pointer_to(*n);
-      alloc_traits::destroy(allocator_, __builtin_addressof(n->key));
-      n->~Node();
-      node_traits::deallocate(a, storage, 1);
-    }
-  }
-
   void destroy() {
     for (size_t i = 0; i < nbuckets_; ++i) {
       Node* n = buckets_[i];
       while (n) {
         Node* next = n->next;
-        _delete_node(n);
+        nodes::destroy(allocator_, n);
         n = next;
       }
       buckets_[i] = nullptr;
@@ -265,10 +271,10 @@ public:
         --o.size_;
         _PSYCHICSTD_TRY { insert(static_cast<Key&&>(n->key)); }
         _PSYCHICSTD_CATCH(...) {
-          o._delete_node(n);
+          nodes::destroy(o.allocator_, n);
           _PSYCHICSTD_RETHROW;
         }
-        o._delete_node(n);
+        nodes::destroy(o.allocator_, n);
       }
     }
   }
@@ -341,13 +347,32 @@ private:
     return {{this, b, n}, true};
   }
 
+  pair<iterator, bool> _emplace_node(Node* n) {
+    _PSYCHICSTD_TRY {
+      auto b = bucket(n->key);
+      if (Node* existing = _find_node(b, n->key)) {
+        nodes::destroy(allocator_, n);
+        return {{this, b, existing}, false};
+      }
+      _maybe_rehash();
+      return _link_node(bucket(n->key), n);
+    }
+    _PSYCHICSTD_CATCH(...) {
+      nodes::destroy(allocator_, n);
+      _PSYCHICSTD_RETHROW;
+    }
+  }
+
   template <typename K> pair<iterator, bool> _insert_key(K&& k) {
     size_t b = bucket(k);
     if (Node* n = _find_node(b, k))
       return {{this, b, n}, false};
     _maybe_rehash();
     b = bucket(k);
-    return _link_node(b, _new_node(static_cast<K&&>(k)));
+    if constexpr (is_same_v<Allocator, allocator<Key>>)
+      return _link_node(b, new Node(static_cast<K&&>(k)));
+    else
+      return _link_node(b, nodes::make(allocator_, static_cast<K&&>(k)));
   }
 
 public:
@@ -363,21 +388,9 @@ public:
     return insert(static_cast<Key&&>(k)).first;
   }
 
-  template <typename... Args> pair<iterator, bool> emplace(Args&&... args) {
-    Node* n = _new_node(static_cast<Args&&>(args)...);
-    _PSYCHICSTD_TRY {
-      auto b = bucket(n->key);
-      if (Node* existing = _find_node(b, n->key)) {
-        _delete_node(n);
-        return {{this, b, existing}, false};
-      }
-      _maybe_rehash();
-      return _link_node(bucket(n->key), n);
-    }
-    _PSYCHICSTD_CATCH(...) {
-      _delete_node(n);
-      _PSYCHICSTD_RETHROW;
-    }
+  template <typename... Args>
+  [[gnu::always_inline]] pair<iterator, bool> emplace(Args&&... args) {
+    return _emplace_node(nodes::make(allocator_, static_cast<Args&&>(args)...));
   }
   template <typename... Args>
   [[gnu::always_inline]]
@@ -412,8 +425,10 @@ public:
     return {it, next_it};
   }
 
-  size_type count(const Key& k) const { return find(k) != end() ? 1 : 0; }
-  bool contains(const Key& k) const { return find(k) != end(); }
+  size_type count(const Key& k) const { return contains(k); }
+  bool contains(const Key& k) const {
+    return _find_node(bucket(k), k) != nullptr;
+  }
 
   iterator erase(const_iterator pos) {
     size_t b = bucket(*pos);
@@ -425,7 +440,7 @@ public:
     Node* n = *pp;
     Node* next = n->next;
     *pp = next;
-    _delete_node(n);
+    nodes::destroy(allocator_, n);
     --size_;
     iterator it{this, b, next};
     while (!it.node_ && ++it.bucket_ < nbuckets_)
@@ -445,7 +460,7 @@ public:
       if (equal_((*pp)->key, k)) {
         Node* del = *pp;
         *pp = del->next;
-        _delete_node(del);
+        nodes::destroy(allocator_, del);
         --size_;
         return 1;
       }
