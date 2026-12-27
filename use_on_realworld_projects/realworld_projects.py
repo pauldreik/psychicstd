@@ -1005,6 +1005,10 @@ def _cmake(full: bool) -> Project:
                     "CMakeLib",
                 ]
             )
+            # RunCMake.execute_process needs this helper. Upstream omits it
+            # when the C compiler flags enable a sanitizer.
+            if full and "-fsanitize=" not in env.get("CFLAGS", ""):
+                targets.append("exit_crash")
             compile_ms = _timed(
                 ["cmake", "--build", "build", "--target", *targets, jobs],
                 src,
