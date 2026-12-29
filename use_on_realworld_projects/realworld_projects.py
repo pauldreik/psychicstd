@@ -3552,14 +3552,15 @@ def _harfbuzz() -> Project:
 
 def _libcamera(full: bool) -> Project:
     version = "0.7.2"
-    url = (
-        "https://gitlab.freedesktop.org/camera/libcamera/"
-        f"-/archive/v{version}/libcamera-v{version}.tar.gz"
-    )
-    checksum = "64881a4bafbda02f34861153d8f0d42be9ff46f5598408f9b585b07a10c448c9"
+    # GitLab served a different archive checksum to the nightly runner.
+    # The mirror's commit archive contains exactly the same release files.
+    revision = "191e202178f02430b5942397c70d215cdd2056fa"  # v0.7.2
+    archive_root = f"libcamera-{revision}"
+    url = f"https://github.com/libcamera-org/libcamera/archive/{revision}.tar.gz"
+    checksum = "cb26396dfc8c5359ccdff8670ad6972a663f46d029f6aba0feb543039059dde7"
 
     def build(tc: Toolchain) -> dict[str, float]:
-        tarball = RW_DIR / f"libcamera-v{version}.tar.gz"
+        tarball = RW_DIR / f"{archive_root}.tar.gz"
         _fetch(url, tarball, checksum)
 
         with _temporary_directory(
@@ -3569,7 +3570,7 @@ def _libcamera(full: bool) -> Project:
             work = Path(work_dir)
             with tarfile.open(tarball) as t:
                 t.extractall(work)
-            src = work / f"libcamera-v{version}"
+            src = work / archive_root
 
             # Upstream only recognizes libc++ and libstdc++. Its choice only
             # affects a disabled Python test, so use the libstdc++ path for
